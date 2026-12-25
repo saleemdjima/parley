@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 
 
 class Comparator(StrEnum):
+    """Comparison operators allowed in filters."""
+
     eq = "="
     ne = "!="
     lt = "<"
@@ -13,6 +15,8 @@ class Comparator(StrEnum):
 
 
 class Aggregation(StrEnum):
+    """Aggregations allowed on a column."""
+
     COUNT = "count"
     SUM = "sum"
     AVG = "avg"
@@ -21,13 +25,16 @@ class Aggregation(StrEnum):
 
 
 class Filter(BaseModel):
+    """One `column op value` condition."""
+
     column: str
     op: Comparator
     value: float | int | str
 
 
 class QueryIntent(BaseModel):
-    # Exactly one of metric (a named computed metric) or aggregation (+ measure).
+    """Typed query request: exactly one of `metric` or `aggregation`."""
+
     metric: str | None = None
     aggregation: Aggregation | None = None
     measure: str | None = Field(
@@ -36,7 +43,6 @@ class QueryIntent(BaseModel):
     )
     group_by: str | None = None
     filters: list[Filter] = Field(default_factory=list)
-    # order_desc and top_n only shape a grouped ranking.
     order_desc: bool = Field(
         default=True,
         description="Sort direction for a ranking; only has effect when top_n is set. "

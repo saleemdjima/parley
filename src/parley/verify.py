@@ -1,9 +1,4 @@
-"""LLM-as-judge verification for answers that make factual claims.
-
-The judge is grounded: it sees the evidence the answer was built from (the SQL
-result rows and/or the retrieved documentation) and either confirms the answer or
-rewrites it to match. Greetings/clarifications carry no factual claim and skip it.
-"""
+"""LLM-as-judge verification of answers."""
 
 import logging
 
@@ -34,6 +29,8 @@ is in English."""
 
 
 class Verdict(BaseModel):
+    """The judge's verdict and optional rewrite."""
+
     supported: bool = Field(
         description="True if the answer is fully supported by the evidence"
     )
@@ -44,6 +41,7 @@ class Verdict(BaseModel):
 
 
 def judge(question: str, answer: str, evidence: str) -> Verdict:
+    """Ask the model whether the evidence supports the answer."""
     prompt = JUDGE_PROMPT.format(question=question, evidence=evidence, answer=answer)
     verdict = llm.extract(prompt, Verdict)
     logger.debug("judge supported=%s", verdict.supported)

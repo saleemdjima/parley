@@ -1,4 +1,5 @@
 def format_footer(route: str, metrics: dict) -> str:
+    """Render the route and metrics footer."""
     total_tokens = (metrics.get("input_tokens") or 0) + (
         metrics.get("output_tokens") or 0
     )
@@ -19,6 +20,7 @@ def format_footer(route: str, metrics: dict) -> str:
 
 
 def format_message(result: dict, show_sql: bool = True) -> str:
+    """Render an answer, its SQL and the footer as Slack text."""
     lines: list[str] = [result.get("answer") or "..."]
 
     sql = result.get("sql")
@@ -33,7 +35,6 @@ def format_message(result: dict, show_sql: bool = True) -> str:
 
 
 def format_blocks(result: dict, show_sql: bool = True) -> list[dict]:
-    # One section block so the whole reply renders as a single message with line
-    # breaks, not several stacked blocks.
+    """Wrap the message in a Slack section block."""
     text = format_message(result, show_sql=show_sql)
     return [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]

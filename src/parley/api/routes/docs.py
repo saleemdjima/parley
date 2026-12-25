@@ -17,6 +17,7 @@ ALLOWED_SUFFIXES = {".pdf", ".txt", ".md"}
 
 @router.post("/documents", dependencies=[Depends(require_api_key)])
 async def add_document(file: UploadFile) -> dict:
+    """Ingest an uploaded document into the RAG index."""
     name = file.filename or "upload"
     suffix = Path(name).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
@@ -30,7 +31,6 @@ async def add_document(file: UploadFile) -> dict:
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 10 MB).")
 
-    # Chunking + embedding + Chroma write are blocking; keep the event loop free.
     added = await asyncio.to_thread(
         lambda: ingest_documents(documents_from_upload(name, data))
     )

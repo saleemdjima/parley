@@ -36,6 +36,7 @@ LOGGING_CONFIG = {
 
 
 def setup_logging() -> None:
+    """Apply the logging configuration."""
     dictConfig(LOGGING_CONFIG)
 
 

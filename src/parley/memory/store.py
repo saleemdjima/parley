@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def open_store() -> AsyncGenerator[BaseStore]:
+    """Open the Postgres store, or an in-memory one when no database is set."""
     if settings.database_url:
         async with open_postgres_store() as store:
             yield store
@@ -24,6 +25,7 @@ async def open_store() -> AsyncGenerator[BaseStore]:
 
 @asynccontextmanager
 async def open_postgres_store() -> AsyncGenerator[BaseStore]:
+    """Open a pooled Postgres store."""
     from langgraph.store.postgres.aio import AsyncPostgresStore
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row

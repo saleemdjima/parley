@@ -37,7 +37,6 @@ def test_coverage_unknown() -> None:
 
 
 def test_build_catalog_layer_reconciles_schema(tmp_path, monkeypatch) -> None:
-    # Two files with drifting schemas: common column is {a}, union is {a,b,c}.
     first = tmp_path / "trips_2023.parquet"
     second = tmp_path / "trips_2024.parquet"
     con = duckdb.connect()

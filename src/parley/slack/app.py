@@ -17,10 +17,12 @@ MENTION = re.compile(r"<@[A-Z0-9]+>")
 
 
 def strip_mention(text: str) -> str:
+    """Remove the bot mention from a message."""
     return MENTION.sub("", text).strip()
 
 
 def step_line(node: str, state: dict) -> str | None:
+    """Describe a graph step for the progress message."""
     if node == "classify":
         return f"routed to *{state.get('route')}*"
     if node == "sql":
@@ -35,6 +37,7 @@ def step_line(node: str, state: dict) -> str | None:
 
 
 def progress_text(lines: list[str]) -> str:
+    """Render the in-progress Slack message."""
     header = f"{settings.slack_spinner} _working..._"
     if not lines:
         return header
@@ -43,6 +46,7 @@ def progress_text(lines: list[str]) -> str:
 
 
 async def respond(text: str, event: dict, say, client) -> None:
+    """Answer a Slack message, updating a placeholder as steps complete."""
     question = strip_mention(text)
     if not question:
         return
@@ -71,16 +75,18 @@ async def respond(text: str, event: dict, say, client) -> None:
 
 
 def build_app() -> AsyncApp:
+    """Build the Slack app and register its handlers."""
     app = AsyncApp(token=settings.slack_bot_token)
 
     @app.event("app_mention")
     async def handle_mention(event: dict, say, client) -> None:
+        """Answer a mention in a channel."""
         await respond(event.get("text", ""), event, say, client)
 
     @app.event("message")
     async def handle_message(event: dict, say, client) -> None:
-        # Channel mentions are handled by app_mention; here we only take DMs. Skip bot
-        # echoes and edited/joined system messages so we never reply to ourselves.
+        """Answer a direct message."""
+        # DMs only; ignore bot echoes and system messages.
         if event.get("bot_id") or event.get("subtype"):
             return
         if event.get("channel_type") != "im":
@@ -91,13 +97,13 @@ def build_app() -> AsyncApp:
 
 
 async def main() -> None:
+    """Run the Slack bot in socket mode."""
     setup_logging()
     if not settings.slack_bot_token or not settings.slack_app_token:
         raise SystemExit(
             "set SLACK_BOT_TOKEN (xoxb-...) and SLACK_APP_TOKEN (xapp-...) in .env"
         )
 
-    # Warm the catalog so the first reply isn't slow.
     try:
         await asyncio.to_thread(get_catalog)
     except Exception:

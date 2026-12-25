@@ -6,9 +6,12 @@ logger = logging.getLogger(__name__)
 
 
 class ClickHouseEngine:
+    """Query engine backed by a ClickHouse table."""
+
     name = "clickhouse"
 
     def connection(self):
+        """Open a DB-API connection to ClickHouse."""
         import clickhouse_connect.dbapi
 
         return clickhouse_connect.dbapi.connect(
@@ -20,14 +23,15 @@ class ClickHouseEngine:
         )
 
     def source_expr(self) -> str:
+        """Return the configured ClickHouse table."""
         return settings.clickhouse_table
 
     def placeholder(self, index: int) -> str:
-        # clickhouse-connect's DB-API escapes params client-side with %s, like
-        # psycopg. VERIFY the paramstyle on your installed version if binding fails.
+        """Return the ClickHouse placeholder (%s)."""
         return "%s"
 
     def catalog(self) -> dict[str, str]:
+        """Read the table's columns and types."""
         connection = self.connection()
         cursor = connection.cursor()
         cursor.execute(f"DESCRIBE TABLE {settings.clickhouse_table}")
@@ -38,12 +42,12 @@ class ClickHouseEngine:
         return catalog
 
     def execute(self, sql: str, params: list) -> list[dict]:
+        """Run a parameterized query and return rows as dicts."""
         connection = self.connection()
         cursor = connection.cursor()
         logger.debug("clickhouse execute sql=%s params=%s", sql, params)
         cursor.execute(sql, params)
         columns = [desc[0] for desc in cursor.description]
-        # Hard result cap (defense in depth), matching the DuckDB engine.
         rows = [
             dict(zip(columns, row, strict=False))
             for row in cursor.fetchmany(settings.max_limit)

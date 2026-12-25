@@ -19,6 +19,8 @@ DEFAULT_PRICING = (0.10, 0.40)
 
 @dataclass
 class QueryMetrics:
+    """Tokens, cost and latency of one query."""
+
     input_tokens: int = 0
     output_tokens: int = 0
     latency_s: float = 0.0
@@ -28,11 +30,12 @@ class QueryMetrics:
 
 current: ContextVar[QueryMetrics | None] = ContextVar("current_metrics", default=None)
 
-# Guards concurrent writes when hybrid branches record usage from worker threads.
+# Hybrid branches record usage from worker threads.
 record_lock = threading.Lock()
 
 
 def price_for(model: str) -> tuple[float, float]:
+    """Return the token prices of a model."""
     for key, price in PRICING.items():
         if key in model:
             return price
@@ -40,6 +43,7 @@ def price_for(model: str) -> tuple[float, float]:
 
 
 def record_tokens(model: str, input_tokens: int, output_tokens: int) -> None:
+    """Add token usage and cost to the current query's metrics."""
     metrics = current.get()
     if metrics is None:
         return
@@ -56,6 +60,7 @@ def record_tokens(model: str, input_tokens: int, output_tokens: int) -> None:
 
 
 def record_gemini_usage(model: str, response) -> None:
+    """Record token usage from a raw Gemini response."""
     usage = getattr(response, "usage_metadata", None)
     if usage is None:
         return
@@ -68,6 +73,7 @@ def record_gemini_usage(model: str, response) -> None:
 
 @contextmanager
 def track():
+    """Collect metrics for the queries run inside the block."""
     metrics = QueryMetrics()
     token = current.set(metrics)
     start = time.time()
@@ -76,4 +82,3 @@ def track():
     finally:
         metrics.latency_s = time.time() - start
         current.reset(token)
-

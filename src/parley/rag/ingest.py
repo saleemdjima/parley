@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def ingest_documents(docs: list[Document]) -> int:
+    """Chunk documents and add them to the vector store."""
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,
@@ -25,13 +26,12 @@ def ingest_documents(docs: list[Document]) -> int:
 
 
 def build_index(docs_dir: str | None = None) -> int:
-    # Full (re)build from the docs directory.
+    """Rebuild the index from the docs directory."""
     return ingest_documents(load_docs(docs_dir))
 
 
 def documents_from_upload(name: str, data: bytes) -> list[Document]:
-    # Turn an uploaded file's bytes into Documents. PDFs go through PyPDFLoader
-    # (via a temp file, since it takes a path); everything else is treated as text.
+    """Turn an uploaded file's bytes into Documents."""
     if name.lower().endswith(".pdf"):
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
             tmp.write(data)
