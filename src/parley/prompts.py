@@ -14,10 +14,16 @@ SQL, column names, or how things work under the hood."""
 )
 
 
-def render_system_prompt(coverage: str, total_rows: int, examples: list[str]) -> str:
+def render_system_prompt(
+    coverage: str,
+    total_rows: int,
+    examples: list[str],
+    dataset: str | None = None,
+) -> str:
+    """Render the system prompt."""
     return SYSTEM_TEMPLATE.render(
         name=settings.agent_name,
-        dataset=settings.dataset_description,
+        dataset=dataset if dataset is not None else settings.dataset_description,
         coverage=coverage if coverage and coverage != "unknown" else "",
         records=f"{total_rows:,}" if total_rows else "",
         examples=examples,

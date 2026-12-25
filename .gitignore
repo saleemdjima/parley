@@ -242,3 +242,5 @@ IMPROVEMENTS.md
 
 # Data
 data/*.sqlite*
+# Notes
+notes/

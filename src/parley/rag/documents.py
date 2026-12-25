@@ -15,6 +15,7 @@ TLC_DOC_URLS = {
 
 
 def load_docs(docs_dir: str | None = None) -> list[Document]:
+    """Load the PDF documentation as Documents."""
     directory = Path(docs_dir or settings.docs_dir)
     pdfs = sorted(directory.glob("*.pdf"))
     logger.debug("load_docs scanning %s found %d pdfs", directory, len(pdfs))

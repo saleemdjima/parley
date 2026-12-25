@@ -11,9 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_store() -> Chroma:
-    # The one place the vector store is constructed, so the local/server choice is
-    # a single seam. Local persists to disk (ephemeral on Cloud Run); server talks
-    # to an external Chroma so the app stays stateless and scales horizontally.
+    """Return the Chroma store, local or remote."""
     embeddings = build_embeddings()
     if settings.chroma_mode == "server":
         import chromadb
@@ -32,6 +30,7 @@ def load_store() -> Chroma:
 
 
 def retrieve(question: str, k: int | None = None) -> list[Document]:
+    """Return the passages most similar to the question."""
     top_k = k or settings.retrieval_k
     hits = load_store().similarity_search(question, k=top_k)
     logger.debug("retrieve question=%r k=%d hits=%d", question, top_k, len(hits))
@@ -39,6 +38,7 @@ def retrieve(question: str, k: int | None = None) -> list[Document]:
 
 
 def format_context(docs: list[Document]) -> str:
+    """Render passages with their source and page."""
     blocks = []
     for doc in docs:
         source = Path(doc.metadata.get("source", "unknown")).name

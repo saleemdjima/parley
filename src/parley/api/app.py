@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from parley.api.routes.chat import router as chat_router
+from parley.api.routes.datasets import router as datasets_router
 from parley.api.routes.docs import router as docs_router
 from parley.api.routes.users import router as users_router
 from parley.config import settings, setup_logging
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 async def warm_catalog() -> None:
+    """Build the taxi catalog in the background at startup."""
     try:
         await asyncio.to_thread(get_catalog)
     except Exception:
@@ -28,6 +30,7 @@ async def warm_catalog() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Open the memory backends and warm the catalog for the app's lifetime."""
     task = asyncio.create_task(warm_catalog())
     app.state.store = None
     async with AsyncExitStack() as stack:
@@ -44,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 def create_app() -> FastAPI:
+    """Build the FastAPI application."""
     setup_logging()
     app = FastAPI(title="parley", version="0.1.0", lifespan=lifespan)
 
@@ -59,6 +63,7 @@ def create_app() -> FastAPI:
     async def request_context(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        """Tag each request with an ID and log its duration."""
         request_id = uuid.uuid4().hex[:8]
         start = time.perf_counter()
         response = await call_next(request)
@@ -75,6 +80,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(chat_router)
+    app.include_router(datasets_router)
     app.include_router(docs_router)
     app.include_router(users_router)
     return app

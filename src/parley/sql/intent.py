@@ -34,8 +34,7 @@ def extract_intent(
     metrics: MetricRegistry,
     domain: str | None = None,
 ) -> QueryIntent:
-    # The metric list is rendered from the registry, not hardcoded, so the prompt and
-    # the SQL builder always agree on what metrics exist.
+    """Ask the model for a typed QueryIntent."""
     metric_lines = "\n".join(
         f"- {name}: {desc}" for name, desc in metrics.descriptions.items()
     )

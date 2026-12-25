@@ -1,15 +1,27 @@
 from unittest.mock import MagicMock, patch
 
+from parley.datasets import Dataset
 from parley.graph import (
     clarify_node,
     contextualize_node,
     language_directive,
     sql_node,
 )
+from parley.sql.builder import MetricRegistry
+
+
+def _fake_dataset(
+    catalog: MagicMock, description: str = "NYC yellow-taxi trips"
+) -> Dataset:
+    return Dataset(
+        catalog=catalog,
+        source_expr="read_parquet('x')",
+        metrics=MetricRegistry(expressions={}, descriptions={}),
+        description=description,
+    )
 
 
 def test_contextualize_node_rewrites_in_selected_language() -> None:
-    # The standalone rewrite must stay in the selected language, not drift to English.
     with patch("parley.graph.llm.classify", return_value="Et en février ?") as mock:
         out = contextualize_node(
             {
@@ -25,7 +37,6 @@ def test_contextualize_node_rewrites_in_selected_language() -> None:
 
 
 def test_language_directive_defaults_to_selection() -> None:
-    # A selected language becomes the default, so greetings don't fall back to English.
     directive = language_directive("fr")
     assert "French" in directive
     assert "default" in directive
@@ -43,7 +54,7 @@ def test_clarify_node_honors_selected_language() -> None:
     catalog.coverage.return_value = "2024"
     catalog.total_rows = 1000
     with (
-        patch("parley.graph.get_catalog", return_value=catalog),
+        patch("parley.graph.resolve_dataset", return_value=_fake_dataset(catalog)),
         patch("parley.graph.llm.answer", return_value="Bonjour !") as mock_answer,
     ):
         clarify_node({"question": "D'o", "language": "fr"})
@@ -57,7 +68,7 @@ def test_clarify_node_uses_grounded_system_prompt() -> None:
     catalog.coverage.return_value = "2024"
     catalog.total_rows = 1000
     with (
-        patch("parley.graph.get_catalog", return_value=catalog),
+        patch("parley.graph.resolve_dataset", return_value=_fake_dataset(catalog)),
         patch(
             "parley.graph.llm.answer", return_value="Hi! Happy to help."
         ) as mock_answer,
@@ -82,7 +93,7 @@ def test_sql_node_builds_executes_and_phrases() -> None:
     engine.execute.return_value = [{"value": 18.1}]
 
     with (
-        patch("parley.graph.get_catalog", return_value=catalog),
+        patch("parley.graph.resolve_dataset", return_value=_fake_dataset(catalog)),
         patch("parley.graph.get_engine", return_value=engine),
         patch("parley.graph.extract_intent", return_value="intent"),
         patch("parley.graph.build_query", return_value=("SELECT 1", [])),
@@ -93,6 +104,5 @@ def test_sql_node_builds_executes_and_phrases() -> None:
     assert out["sql"] == "SELECT 1"
     assert out["params"] == []
     assert out["rows"] == [{"value": 18.1}]
-    # The pure-sql route now phrases the rows into a sentence.
     assert out["answer"] == "The average fare was $18.10."
     engine.execute.assert_called_once_with("SELECT 1", [])

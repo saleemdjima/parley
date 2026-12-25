@@ -1,10 +1,10 @@
+import duckdb
 import pytest
 
 from parley.domains.taxi import TAXI_METRICS
-from parley.sql.builder import build_query
+from parley.sql.builder import build_query, quote_identifier
 from parley.sql.schema import Aggregation, Comparator, Filter, QueryIntent
 
-# A representative taxi catalog. Tests need no Parquet file and no network.
 CATALOG = {
     "VendorID": "BIGINT",
     "tpep_pickup_datetime": "TIMESTAMP",
@@ -20,7 +20,6 @@ CATALOG = {
 
 
 class FakeEngine:
-    # Stand-in engine so builder tests run with no DuckDB/ClickHouse connection.
     name = "fake"
 
     def source_expr(self) -> str:
@@ -55,7 +54,7 @@ def test_aggregation_over_column():
         ENGINE,
         TAXI_METRICS,
     )
-    assert "AVG(fare_amount) AS value" in sql
+    assert 'AVG("fare_amount") AS value' in sql
 
 
 def test_max_builds_max_expression():
@@ -65,7 +64,7 @@ def test_max_builds_max_expression():
         ENGINE,
         TAXI_METRICS,
     )
-    assert "MAX(trip_distance) AS value" in sql
+    assert 'MAX("trip_distance") AS value' in sql
 
 
 def test_metric_expression_comes_from_the_registry():
@@ -80,13 +79,12 @@ def test_numeric_value_is_parameterized_not_inlined():
         filters=[Filter(column="trip_distance", op=Comparator.gt, value=7.5)],
     )
     sql, params = build_query(intent, CATALOG, ENGINE, TAXI_METRICS)
-    assert "trip_distance > ?" in sql
+    assert '"trip_distance" > ?' in sql
     assert params == [7.5]
-    assert "7.5" not in sql  # the value must live in params, never in the SQL text
+    assert "7.5" not in sql
 
 
 def test_string_value_never_reaches_sql():
-    # The core "safe by design" guarantee: a malicious value cannot alter the SQL.
     malicious = "x'; DROP TABLE trips; --"
     intent = QueryIntent(
         aggregation=Aggregation.COUNT,
@@ -149,8 +147,6 @@ def test_top_n_overrides_default_limit():
 
 
 def test_breakdown_ignores_arbitrary_order_desc():
-    # No top_n: a plain breakdown is always highest-first, regardless of order_desc,
-    # so the arbitrary LLM flag can't make the SQL flake run to run.
     intent = QueryIntent(
         aggregation=Aggregation.AVG,
         measure="tip_amount",
@@ -209,3 +205,47 @@ def test_rejects_unknown_metric():
     intent = QueryIntent(metric="avg_nonexistent")
     with pytest.raises(ValueError):
         build_query(intent, CATALOG, ENGINE, TAXI_METRICS)
+
+
+
+
+def test_quote_identifier_wraps_and_escapes() -> None:
+    assert quote_identifier("fare_amount") == '"fare_amount"'
+    assert quote_identifier("Order Date") == '"Order Date"'
+    assert quote_identifier('a"b') == '"a""b"'
+
+
+def test_columns_are_quoted_everywhere() -> None:
+    intent = QueryIntent(
+        aggregation=Aggregation.AVG,
+        measure="tip_amount",
+        group_by="payment_type",
+        filters=[Filter(column="VendorID", op=Comparator.eq, value=1)],
+    )
+    sql, params = build_query(intent, CATALOG, ENGINE, TAXI_METRICS)
+    assert sql.startswith('SELECT "payment_type", AVG("tip_amount") AS value')
+    assert 'WHERE "VendorID" = ?' in sql
+    assert 'GROUP BY "payment_type"' in sql
+    assert params == [1]
+
+
+def test_hostile_column_name_from_a_user_file_stays_an_identifier(tmp_path) -> None:
+    secret = tmp_path / "secret.csv"
+    secret.write_text("token\nSUPER-SECRET\n")
+    hostile = f"token FROM read_csv('{secret.as_posix()}') --"
+    data = tmp_path / "evil.parquet"
+    con = duckdb.connect()
+    con.execute(
+        f"COPY (SELECT 1 AS {quote_identifier(hostile)}, 2.0 AS amount) "
+        f"TO '{data.as_posix()}' (FORMAT PARQUET)"
+    )
+    catalog = {hostile: "INTEGER", "amount": "DOUBLE"}
+    intent = QueryIntent(aggregation=Aggregation.COUNT, group_by=hostile)
+
+    sql, params = build_query(
+        intent, catalog, ENGINE, TAXI_METRICS, source=f"read_parquet('{data.as_posix()}')"
+    )
+    rows = con.execute(sql, params).fetchall()
+
+    assert rows == [(1, 1)]
+    assert "SUPER-SECRET" not in str(rows)

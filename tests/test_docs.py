@@ -32,7 +32,6 @@ def test_documents_rejects_unsupported_type(monkeypatch):
 
 
 def test_documents_ok(monkeypatch):
-    # Patch the ingest path so no embedding / Chroma write happens.
     monkeypatch.setattr(settings, "api_key", "secret")
     monkeypatch.setattr(docs_route, "documents_from_upload", lambda name, data: ["doc"])
     monkeypatch.setattr(docs_route, "ingest_documents", lambda chunks: 3)

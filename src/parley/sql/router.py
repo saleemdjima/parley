@@ -9,6 +9,8 @@ logger = logging.getLogger(__name__)
 
 
 class Route(StrEnum):
+    """Paths a question can take."""
+
     sql = "sql"
     rag = "rag"
     hybrid = "hybrid"
@@ -16,6 +18,8 @@ class Route(StrEnum):
 
 
 class RouteDecision(BaseModel):
+    """The chosen route and the model's reasoning."""
+
     reasoning: str = Field(
         description="One short, plain-language sentence explaining the choice."
     )
@@ -59,6 +63,7 @@ Question: {question}"""
 
 
 def parse_route(token: str) -> Route:
+    """Map the model's route text to a Route."""
     token = token.lower()
     if "hybrid" in token:
         return Route.hybrid
@@ -70,6 +75,7 @@ def parse_route(token: str) -> Route:
 
 
 def route(question: str) -> RouteDecision:
+    """Ask the router model which route fits the question."""
     text = llm.classify(ROUTER_PROMPT.format(question=question)).strip()
     route_value = Route.sql
     reasoning_lines: list[str] = []

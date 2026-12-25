@@ -3,18 +3,22 @@ from typing import Protocol, runtime_checkable
 
 @runtime_checkable
 class Engine(Protocol):
+    """Interface every query engine implements."""
+
     name: str
 
     def source_expr(self) -> str:
-        # The FROM target: read_parquet(...) for DuckDB, a table name for ClickHouse.
+        """Return the FROM target of the dataset."""
         ...
 
     def placeholder(self, index: int) -> str:
-        # Parameter placeholder for the value at `index` (DuckDB '?', ClickHouse '%s').
+        """Return the parameter placeholder for the value at `index`."""
         ...
 
     def catalog(self) -> dict[str, str]:
-        # Column name -> type. The whitelist the builder validates against.
+        """Return the column name -> type whitelist."""
         ...
 
-    def execute(self, sql: str, params: list) -> list[dict]: ...
+    def execute(self, sql: str, params: list) -> list[dict]:
+        """Run a parameterized query and return rows as dicts."""
+        ...

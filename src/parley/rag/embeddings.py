@@ -9,13 +9,14 @@ logger = logging.getLogger(__name__)
 
 
 def build_embeddings() -> Embeddings:
+    """Return the configured embeddings model."""
     provider = settings.embeddings_provider.lower()
     logger.debug("build_embeddings provider=%s", provider)
 
     if provider == "google":
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-        # The SDK reads GOOGLE_API_KEY from os.environ; bridge it from settings.
+        # The SDK only reads the key from os.environ.
         if settings.google_api_key:
             os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
         return GoogleGenerativeAIEmbeddings(model=settings.embeddings_model_google)

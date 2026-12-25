@@ -10,10 +10,12 @@ TITLE_LIMIT = 60
 
 
 def namespace(user_id: str) -> tuple[str, str]:
+    """Store namespace of a user's conversations."""
     return (user_id, CONVERSATIONS)
 
 
 def title_from(question: str) -> str:
+    """Derive a conversation title from its first question."""
     first_line = question.strip().splitlines()[0] if question.strip() else ""
     return (first_line[:TITLE_LIMIT] or "New conversation").strip()
 
@@ -21,6 +23,7 @@ def title_from(question: str) -> str:
 async def record_turn(
     store: BaseStore, user_id: str, thread_id: str, question: str
 ) -> None:
+    """Create or update a conversation's index entry."""
     now = datetime.now(UTC).isoformat()
     existing = await store.aget(namespace(user_id), thread_id)
     if existing is None:
@@ -34,6 +37,7 @@ async def record_turn(
 
 
 async def list_conversations(store: BaseStore, user_id: str) -> list[dict]:
+    """List a user's conversations, most recent first."""
     items = await store.asearch(namespace(user_id))
     convos = [{"thread_id": item.key, **item.value} for item in items]
     convos.sort(key=lambda c: c.get("updated_at", ""), reverse=True)

@@ -12,6 +12,7 @@ connection: duckdb.DuckDBPyConnection | None = None
 
 
 def get_connection() -> duckdb.DuckDBPyConnection:
+    """Return the shared DuckDB connection, created once."""
     global connection
     if connection is not None:
         return connection
@@ -30,6 +31,7 @@ def get_connection() -> duckdb.DuckDBPyConnection:
 
 
 def execute(sql: str, params: list) -> list[dict]:
+    """Run a parameterized query on DuckDB and return rows as dicts."""
     logger.debug("execute sql=%s params=%s", sql, params)
     cursor = get_connection().cursor()
     cursor.execute(sql, params)

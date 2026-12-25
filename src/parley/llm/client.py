@@ -20,7 +20,6 @@ if settings.google_api_key:
     os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
 
 
-# Retry transient LLM failures
 retry_llm = retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=0.5, max=8),
@@ -30,7 +29,7 @@ retry_llm = retry(
 
 @lru_cache(maxsize=1)
 def chat_model() -> BaseChatModel:
-    # Built once and reused.
+    """Return the main chat model."""
     kwargs: dict = {}
     if settings.llm_provider == "google_genai":
         kwargs["thinking_budget"] = settings.llm_thinking_budget
@@ -41,13 +40,12 @@ def chat_model() -> BaseChatModel:
 
 @lru_cache(maxsize=1)
 def router_chat_model() -> BaseChatModel:
-    # A separate cheap model for routing. 
-    return init_chat_model(
-        settings.router_model, model_provider=settings.llm_provider
-    )
+    """Return the cheap model used for routing."""
+    return init_chat_model(settings.router_model, model_provider=settings.llm_provider)
 
 
 def text_of(message: BaseMessage) -> str:
+    """Extract the text of a model message."""
     content = message.content
     if isinstance(content, str):
         return content
@@ -61,6 +59,7 @@ def text_of(message: BaseMessage) -> str:
 
 
 def record_usage(message: BaseMessage, model: str | None = None) -> None:
+    """Record a message's token usage."""
     usage = getattr(message, "usage_metadata", None)
     if not usage:
         return
@@ -73,8 +72,8 @@ def record_usage(message: BaseMessage, model: str | None = None) -> None:
 
 @retry_llm
 def classify(prompt: str) -> str:
-    # Plain text: the cheap router model is pinned to the v1 API, which rejects both
-    # JSON mode and function calling, so structured output is off the table here.
+    """Run a routing prompt on the router model."""
+    # Plain text: the router model's v1 API rejects JSON mode and tool calls.
     message = router_chat_model().invoke(prompt)
     record_usage(message, settings.router_model)
     text = text_of(message).strip()
@@ -84,6 +83,7 @@ def classify(prompt: str) -> str:
 
 @retry_llm
 def extract(prompt: str, schema: type[T]) -> T:
+    """Return the model's structured output for a prompt."""
     model = chat_model().with_structured_output(schema, include_raw=True)
     result = cast(dict, model.invoke(prompt))
     record_usage(result["raw"])
@@ -93,6 +93,7 @@ def extract(prompt: str, schema: type[T]) -> T:
 
 @retry_llm
 def answer(prompt: str) -> str:
+    """Return the model's text answer to a prompt."""
     message = chat_model().invoke(prompt)
     record_usage(message)
     return text_of(message).strip()

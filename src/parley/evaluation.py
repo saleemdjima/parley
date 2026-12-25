@@ -17,7 +17,6 @@ REFERENCE_PATH = (
     Path(__file__).resolve().parents[2] / "evals" / "reference_questions.jsonl"
 )  # noqa: E501
 
-# Fixed grounding so the golden SQL is deterministic regardless of PARQUET_PATH.
 CANONICAL_COVERAGE = "2024"
 CANONICAL_COLUMNS: dict[str, str] = {
     "VendorID": "BIGINT",
@@ -37,28 +36,36 @@ CANONICAL_COLUMNS: dict[str, str] = {
 
 
 class EvalEngine:
-    # Fixed FROM target so expected SQL doesn't depend on the deployed PARQUET_PATH.
+    """Engine stub with a fixed source so the golden SQL is stable."""
+
     name = "eval"
 
     def source_expr(self) -> str:
+        """Return a fixed read_parquet target."""
         return "read_parquet('nyc_yellow.parquet')"
 
     def placeholder(self, index: int) -> str:
+        """Return the DuckDB placeholder (?)."""
         return "?"
 
     def catalog(self) -> dict[str, str]:
+        """Return the canonical taxi columns."""
         return CANONICAL_COLUMNS
 
     def execute(self, sql: str, params: list) -> list[dict]:
+        """Return no rows; the evaluation only checks the SQL."""
         return []
 
 
 def normalize(sql: str) -> str:
+    """Collapse whitespace so SQL strings compare reliably."""
     return " ".join(sql.split())
 
 
 @dataclass
 class CaseResult:
+    """Outcome of one reference question."""
+
     question: str
     expected_route: str
     actual_route: str
@@ -71,6 +78,7 @@ class CaseResult:
 
 
 def run_case(case: dict) -> CaseResult:
+    """Route one reference question, build its SQL and compare with the golden."""
     question = case["question"]
     actual_sql: str | None = None
     actual_params: list | None = None
@@ -111,11 +119,13 @@ def run_case(case: dict) -> CaseResult:
 
 
 def load_reference() -> list[dict]:
+    """Load the reference questions."""
     with REFERENCE_PATH.open(encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
 
 
 def record() -> None:
+    """Overwrite the goldens with the current output."""
     cases = load_reference()
     for case in cases:
         result = run_case(case)
@@ -133,6 +143,7 @@ def record() -> None:
 
 
 def main() -> int:
+    """Run the reference-question regression harness."""
     parser = argparse.ArgumentParser(
         description="parley reference-question regression harness"
     )

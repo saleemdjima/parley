@@ -109,6 +109,38 @@ Notice there is no year in that question. parley knows which years the data actu
 covers, so instead of guessing it answers for the latest year it has, and hands back the
 exact SQL it ran so you can check it.
 
+## Bring your own dataset
+
+parley isn't limited to the taxi sample. Point it at any public, directly accessible
+`.parquet` URL (pass `dataset_url` to the chat endpoints, or call
+`GET /datasets/preview?url=...` to inspect a file first). The backend validates the URL,
+reads its schema, and a server-side LLM step decides whether the file is actually
+queryable and proposes a few metrics for it; only then can you ask questions in plain
+language, exactly like the built-in sample. Private or internal URLs are refused and the
+model never writes raw SQL, so the same safety rules apply to your data as to the sample.
+
+Some public datasets to try, grouped by field (all verified to load):
+
+**Finance**
+- Adult census income — `https://huggingface.co/datasets/scikit-learn/adult-census-income/resolve/refs%2Fconvert%2Fparquet/default/train/0000.parquet`
+- Bank marketing — `https://huggingface.co/datasets/mstz/bank/resolve/refs%2Fconvert%2Fparquet/subscription/train/0000.parquet`
+- Credit-card default — `https://huggingface.co/datasets/imodels/credit-card/resolve/refs%2Fconvert%2Fparquet/default/test/0000.parquet`
+
+**Health**
+- Heart disease (UCI) — `https://huggingface.co/datasets/skrishna/heart_disease_uci/resolve/refs%2Fconvert%2Fparquet/default/test/0000.parquet`
+- Breast cancer — `https://huggingface.co/datasets/mstz/breast/resolve/refs%2Fconvert%2Fparquet/cancer/train/0000.parquet`
+
+**Space / astronomy**
+- SDSS star–galaxy–quasar — `https://huggingface.co/datasets/hoangbang/star-galaxy-quasar-classification/resolve/refs%2Fconvert%2Fparquet/default/train/0000.parquet`
+
+**Energy**
+- Spain hourly electricity generation — `https://huggingface.co/datasets/vitaliy-sharandin/energy-consumption-hourly-spain/resolve/refs%2Fconvert%2Fparquet/default/train/0000.parquet`
+
+**Science & classics**
+- Wine quality — `https://huggingface.co/datasets/mstz/wine/resolve/refs%2Fconvert%2Fparquet/wine/train/0000.parquet`
+- Titanic passengers — `https://huggingface.co/datasets/mstz/titanic/resolve/refs%2Fconvert%2Fparquet/survival/train/0000.parquet`
+- Mushroom characteristics — `https://huggingface.co/datasets/mstz/mushroom/resolve/refs%2Fconvert%2Fparquet/mushroom/train/0000.parquet`
+
 ## Remembering the conversation
 
 parley is stateful when you give it somewhere to keep state. Each chat has a `thread_id`,

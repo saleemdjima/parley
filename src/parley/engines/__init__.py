@@ -7,6 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_engine() -> Engine:
+    """Return the query engine selected in settings."""
     name = settings.engine.lower()
     logger.debug("get_engine engine=%s", name)
     if name == "clickhouse":

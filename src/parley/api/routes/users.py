@@ -12,6 +12,7 @@ router = APIRouter()
 
 
 def require_store(request: Request) -> BaseStore:
+    """Return the memory store, or fail with 503."""
     store = getattr(request.app.state, "store", None)
     if store is None:
         raise HTTPException(
@@ -22,6 +23,7 @@ def require_store(request: Request) -> BaseStore:
 
 @router.post("/users", response_model=UserProfile)
 async def post_user(body: UserCreate, request: Request) -> UserProfile:
+    """Create or reuse a user from a pseudo."""
     store = require_store(request)
     try:
         profile = await create_user(store, body.pseudo)
@@ -33,6 +35,7 @@ async def post_user(body: UserCreate, request: Request) -> UserProfile:
 
 @router.get("/users/{user_id}", response_model=UserProfile)
 async def read_user(user_id: str, request: Request) -> UserProfile:
+    """Return a user's profile."""
     store = require_store(request)
     profile = await get_user(store, user_id)
     if profile is None:
