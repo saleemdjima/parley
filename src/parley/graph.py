@@ -12,13 +12,12 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.store.base import BaseStore
 
 from parley import llm
-from parley.domains.taxi import TAXI_METRICS
+from parley.datasets import Dataset, resolve_dataset
 from parley.engines import get_engine
 from parley.memory.conversations import record_turn
 from parley.metrics import QueryMetrics, track
 from parley.prompts import render_system_prompt
 from parley.sql.builder import build_query
-from parley.sql.catalog import get_catalog
 from parley.sql.intent import extract_intent
 from parley.sql.router import Route, route
 from parley.verify import judge
@@ -102,33 +101,37 @@ COMPACT_AFTER = 8
 RECALL_LIMIT = 10
 
 
-def current_system_prompt() -> str:
-    # Rendered from the catalog so the agent describes whatever dataset it's pointed at.
+def current_system_prompt(dataset: Dataset) -> str:
+    """Render the system prompt for a dataset."""
     try:
-        catalog = get_catalog()
-        coverage, total_rows = catalog.coverage(), catalog.total_rows
+        coverage, total_rows = dataset.catalog.coverage(), dataset.catalog.total_rows
     except Exception:
         logger.warning("system prompt: catalog unavailable", exc_info=True)
         coverage, total_rows = "unknown", 0
-    examples = list(TAXI_METRICS.descriptions.values())
-    return render_system_prompt(coverage, total_rows, examples)
+    examples = list(dataset.metrics.descriptions.values())
+    return render_system_prompt(coverage, total_rows, examples, dataset.description)
 
 
 class ReplaceHistory(list):
-    # Marks a history update that replaces rather than appends (compaction trim).
+    """A history update that replaces the list instead of appending to it."""
+
     pass
 
 
 def reduce_history(existing: list | None, update: list) -> list:
+    """Merge history updates: append, or replace on ReplaceHistory."""
     if isinstance(update, ReplaceHistory):
         return list(update)
     return (existing or []) + update
 
 
 class AgentState(TypedDict, total=False):
+    """State shared by the graph nodes."""
+
     question: str
     original_question: str
     language: str
+    parquet_url: str
     route: str
     reasoning: str
     sql: str
@@ -143,12 +146,14 @@ class AgentState(TypedDict, total=False):
 
 
 def config_value(config: RunnableConfig | None, key: str) -> str:
+    """Read a configurable value from the run config."""
     if not config:
         return ""
     return (config.get("configurable") or {}).get(key) or ""
 
 
 def format_history(history: list, limit: int = RECENT_TURNS) -> str:
+    """Render the recent turns as a transcript."""
     lines: list[str] = []
     for turn in history[-limit:]:
         lines.append(f"User: {turn.get('question', '')}")
@@ -157,13 +162,12 @@ def format_history(history: list, limit: int = RECENT_TURNS) -> str:
 
 
 def language_name(language: str | None) -> str | None:
+    """Map a language code to its name."""
     return LANGUAGE_NAMES.get((language or "").strip().lower())
 
 
 def language_directive(language: str | None) -> str:
-    # The UI-selected language is the default, so greetings or messages too short to
-    # place still answer in it. A message clearly in another language still wins, which
-    # lets a French user drop into English mid-thread.
+    """Prompt line setting the reply language."""
     name = language_name(language)
     if not name:
         return "Reply in the same language as the user's question."
@@ -175,8 +179,7 @@ def language_directive(language: str | None) -> str:
 
 
 def rewrite_language_line(language: str | None) -> str:
-    # Keep the rewritten standalone question in the same language it will be answered in,
-    # so it never silently translates the thread into English before the answer nodes.
+    """Prompt line setting the language of the rewritten question."""
     name = language_name(language)
     if not name:
         return "Write the standalone question in the same language as the latest message."
@@ -186,8 +189,19 @@ def rewrite_language_line(language: str | None) -> str:
     )
 
 
-def preamble(state: AgentState) -> str:
-    parts = [PERSONA, language_directive(state.get("language")), current_system_prompt()]
+def preamble(state: AgentState, dataset: Dataset | None = None) -> str:
+    """Build the shared prompt prefix: persona, language, dataset and memories."""
+    if dataset is None:
+        try:
+            dataset = resolve_dataset(state.get("parquet_url"))
+        except Exception:
+            logger.warning("preamble: dataset unavailable, using sample", exc_info=True)
+            dataset = resolve_dataset(None)
+    parts = [
+        PERSONA,
+        language_directive(state.get("language")),
+        current_system_prompt(dataset),
+    ]
     memories = state.get("memories")
     if memories:
         parts.append(f"What you remember about this user:\n{memories}")
@@ -195,6 +209,7 @@ def preamble(state: AgentState) -> str:
 
 
 def contextualize_node(state: AgentState) -> AgentState:
+    """Rewrite a follow-up into a standalone question."""
     original = state["question"]
     history = state.get("history") or []
     summary = state.get("summary") or ""
@@ -215,6 +230,7 @@ def contextualize_node(state: AgentState) -> AgentState:
 async def recall_node(
     state: AgentState, config: RunnableConfig, *, store: BaseStore | None = None
 ) -> AgentState:
+    """Load the user's long-term memories."""
     user_id = config_value(config, "user_id")
     if store is None or not user_id:
         return {}
@@ -227,25 +243,38 @@ async def recall_node(
 
 
 def classify_node(state: AgentState) -> AgentState:
+    """Choose the route for the question."""
+    if state.get("parquet_url"):
+        return {
+            "route": Route.sql.value,
+            "reasoning": "custom dataset: querying directly",
+        }
     decision = route(state["question"])
     logger.debug("classify_node -> %s", decision.route)
     return {"route": decision.route.value, "reasoning": decision.reasoning}
 
 
 def sql_node(state: AgentState) -> AgentState:
+    """Build and run the SQL query, then phrase the answer."""
     engine = get_engine()
-    catalog = get_catalog()
+    dataset = resolve_dataset(state.get("parquet_url"))
+    catalog = dataset.catalog
     intent = extract_intent(
-        state["question"], catalog.column_names(), catalog.coverage(), TAXI_METRICS
+        state["question"],
+        catalog.column_names(),
+        catalog.coverage(),
+        dataset.metrics,
+        dataset.description,
     )
-    sql, params = build_query(intent, catalog.columns, engine, TAXI_METRICS)
+    sql, params = build_query(
+        intent, catalog.columns, engine, dataset.metrics, source=dataset.source_expr
+    )
     rows = engine.execute(sql, params)
     logger.debug("sql_node engine=%s rows=%d", engine.name, len(rows))
     result: AgentState = {"sql": sql, "params": params, "rows": rows}
-    # Turn the rows into a sentence for the pure-sql route.
     if state.get("route") != Route.hybrid.value:
         result["answer"] = llm.answer(
-            preamble(state)
+            preamble(state, dataset)
             + "\n\n"
             + SQL_ANSWER_PROMPT.format(question=state["question"], rows=rows)
         )
@@ -253,7 +282,8 @@ def sql_node(state: AgentState) -> AgentState:
 
 
 def rag_node(state: AgentState) -> AgentState:
-    # Imported lazily so the SQL path runs without the rag module / Chroma index.
+    """Answer from the documentation."""
+    # Lazy import: the SQL path must work without Chroma.
     from parley.rag.retriever import format_context, retrieve
 
     docs = retrieve(state["question"])
@@ -268,6 +298,7 @@ def rag_node(state: AgentState) -> AgentState:
 
 
 def merge_node(state: AgentState) -> AgentState:
+    """Combine the SQL and documentation answers."""
     answer = llm.answer(
         preamble(state)
         + "\n\n"
@@ -282,6 +313,7 @@ def merge_node(state: AgentState) -> AgentState:
 
 
 def clarify_node(state: AgentState) -> AgentState:
+    """Ask a clarifying question or reply to small talk."""
     prompt = preamble(state) + "\n\n" + CLARIFY_PROMPT.format(question=state["question"])
     answer = llm.answer(prompt)
     logger.debug("clarify_node")
@@ -289,7 +321,7 @@ def clarify_node(state: AgentState) -> AgentState:
 
 
 def evidence_for(state: AgentState) -> str:
-    # The ground truth the judge checks against.
+    """Collect the evidence the judge checks the answer against."""
     parts: list[str] = []
     sql = state.get("sql")
     if sql:
@@ -304,7 +336,7 @@ def evidence_for(state: AgentState) -> str:
 
 
 def verify_node(state: AgentState) -> AgentState:
-    # Every route terminates here, so no answer reaches the user unchecked.
+    """Check the answer against the evidence and rewrite it if needed."""
     answer = state.get("answer") or ""
     if state.get("route") == Route.clarify.value:
         return {"verified": True}
@@ -321,6 +353,7 @@ def verify_node(state: AgentState) -> AgentState:
 async def remember_node(
     state: AgentState, config: RunnableConfig, *, store: BaseStore | None = None
 ) -> AgentState:
+    """Save the turn to the history and long-term memory."""
     question = state.get("original_question") or state.get("question", "")
     answer = state.get("answer", "")
     turn = {"question": question, "answer": answer}
@@ -339,6 +372,7 @@ async def remember_node(
 
 
 def compact_node(state: AgentState) -> AgentState:
+    """Summarize older turns once the history grows too long."""
     history = state.get("history") or []
     if len(history) <= COMPACT_AFTER:
         return {}
@@ -355,7 +389,8 @@ def compact_node(state: AgentState) -> AgentState:
 
 
 def route_from_classify(state: AgentState) -> list[str] | str:
-    # Hybrid fans out to sql and rag in parallel (one LangGraph superstep)
+    """Map the chosen route to the next node(s)."""
+    # Hybrid: sql and rag run in parallel.
     decision = state["route"]
     if decision == Route.hybrid.value:
         return ["sql", "rag"]
@@ -367,6 +402,7 @@ def route_from_classify(state: AgentState) -> list[str] | str:
 
 
 def after_data(state: AgentState) -> str:
+    """Go to merge for hybrid questions, otherwise to verify."""
     return "merge" if state["route"] == Route.hybrid.value else "verify"
 
 
@@ -374,6 +410,7 @@ def build_graph(
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
 ) -> CompiledStateGraph:
+    """Assemble and compile the agent graph."""
     graph = StateGraph(AgentState)
     graph.add_node("contextualize", contextualize_node)
     graph.add_node("recall", recall_node)
@@ -407,17 +444,20 @@ stateful_graph: CompiledStateGraph | None = None
 
 
 def set_stateful_graph(checkpointer: BaseCheckpointSaver, store: BaseStore) -> None:
+    """Install the graph that uses the checkpointer and store."""
     global stateful_graph
     stateful_graph = build_graph(checkpointer, store)
 
 
 def graph_for(thread_id: str | None) -> CompiledStateGraph:
+    """Pick the stateful graph when a thread is given."""
     if thread_id and stateful_graph is not None:
         return stateful_graph
     return agent_graph
 
 
 async def get_history(thread_id: str, user_id: str | None = None) -> list:
+    """Return a thread's past turns."""
     if stateful_graph is None:
         return []
     config: RunnableConfig = {
@@ -431,6 +471,7 @@ SAFE_ERROR_ANSWER = "Sorry, I could not answer that right now. Please try rephra
 
 
 def metrics_dict(metrics: QueryMetrics) -> dict:
+    """Serialize the query metrics for the response."""
     data = {
         "input_tokens": metrics.input_tokens,
         "output_tokens": metrics.output_tokens,
@@ -443,6 +484,7 @@ def metrics_dict(metrics: QueryMetrics) -> dict:
 
 
 def build_result(state: dict, usage: dict) -> dict:
+    """Build the API result from the final state."""
     return {
         "route": state.get("route", ""),
         "reasoning": state.get("reasoning"),
@@ -457,6 +499,7 @@ def build_result(state: dict, usage: dict) -> dict:
 
 
 def error_result(usage: dict) -> dict:
+    """Build the API result for a failed run."""
     return {
         "route": "error",
         "reasoning": None,
@@ -471,7 +514,9 @@ def error_result(usage: dict) -> dict:
 
 
 def run(question: str) -> dict:
+    """Answer a question synchronously."""
     async def collect() -> dict:
+        """Drain the stream and keep the final result."""
         result: dict = {}
         async for event in astream_run(question):
             if event["kind"] == "result":
@@ -486,7 +531,9 @@ async def astream_run(
     thread_id: str | None = None,
     user_id: str | None = None,
     language: str | None = None,
+    parquet_url: str | None = None,
 ) -> AsyncIterator[dict]:
+    """Run the graph, yielding step events and then the result."""
     merged: dict = {}
     failed = False
     graph = graph_for(thread_id)
@@ -496,6 +543,8 @@ async def astream_run(
     inputs: dict = {"question": question}
     if language:
         inputs["language"] = language
+    if parquet_url:
+        inputs["parquet_url"] = parquet_url
     with track() as metrics:
         start = time.monotonic()
         try:

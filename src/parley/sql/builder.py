@@ -7,7 +7,6 @@ from parley.sql.schema import Aggregation, QueryIntent
 
 logger = logging.getLogger(__name__)
 
-# Default cap on a grouped ranking when the user didn't ask for a specific count.
 DEFAULT_GROUP_LIMIT = 20
 
 AGG_SQL = {
@@ -23,21 +22,31 @@ TEMPORAL_TYPES = ("TIMESTAMP", "DATE", "TIME")
 
 @dataclass(frozen=True)
 class MetricRegistry:
+    """Named metric expressions and their descriptions."""
+
     expressions: dict[str, str]
     descriptions: dict[str, str]
 
 
+def quote_identifier(name: str) -> str:
+    """Quote a column name as a SQL identifier."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def is_numeric(sql_type: str) -> bool:
+    """Whether a SQL type is numeric."""
     return any(t in sql_type.upper() for t in NUMERIC_TYPES)
 
 
 def is_orderable(sql_type: str) -> bool:
+    """Whether a SQL type is numeric or temporal."""
     return is_numeric(sql_type) or any(t in sql_type.upper() for t in TEMPORAL_TYPES)
 
 
 def measure_expression(
     intent: QueryIntent, catalog: dict[str, str], metrics: MetricRegistry
 ) -> str:
+    """Return the SELECT expression for the intent's measure."""
     if intent.metric is not None:
         if intent.metric not in metrics.expressions:
             raise ValueError(f"Unknown metric: {intent.metric}")
@@ -69,23 +78,17 @@ def measure_expression(
             f"{intent.aggregation} needs an orderable column, got {column} ({sql_type})"
         )
 
-    return f"{AGG_SQL[intent.aggregation]}({column})"
+    return f"{AGG_SQL[intent.aggregation]}({quote_identifier(column)})"
 
 
 def build_query(
-    intent: QueryIntent, catalog: dict[str, str], engine: Engine, metrics: MetricRegistry
+    intent: QueryIntent,
+    catalog: dict[str, str],
+    engine: Engine,
+    metrics: MetricRegistry,
+    source: str | None = None,
 ) -> tuple[str, list]:
-    """Turn a typed QueryIntent into a parameterized query for the given engine.
-
-    The `engine` owns what differs between backends: the FROM target
-    (engine.source_expr()) and the placeholder style (engine.placeholder(i) ->
-    DuckDB '?', ClickHouse '%s'). Everything else is identical, which is the whole
-    point of the engine seam.
-
-    Security invariants: group_by/filter columns are whitelisted against `catalog`;
-    every value is a bound parameter (never concatenated); the metric expression
-    comes from a MetricRegistry only; the source comes from the engine only.
-    """
+    """Turn a typed intent into a parameterized query."""
     if intent.group_by and intent.group_by not in catalog:
         raise ValueError(f"Unknown group_by column: {intent.group_by}")
     for predicate in intent.filters:
@@ -94,24 +97,26 @@ def build_query(
 
     select = f"{measure_expression(intent, catalog, metrics)} AS value"
 
-    if intent.group_by:
-        select = f"{intent.group_by}, {select}"
+    group_column = quote_identifier(intent.group_by) if intent.group_by else None
+    if group_column:
+        select = f"{group_column}, {select}"
 
-    clauses = [f"SELECT {select}", f"FROM {engine.source_expr()}"]
+    from_target = source if source is not None else engine.source_expr()
+    clauses = [f"SELECT {select}", f"FROM {from_target}"]
     params: list = []
 
     if intent.filters:
         conditions = []
         for index, predicate in enumerate(intent.filters):
             placeholder = engine.placeholder(index)
-            conditions.append(f"{predicate.column} {predicate.op.value} {placeholder}")
+            column = quote_identifier(predicate.column)
+            conditions.append(f"{column} {predicate.op.value} {placeholder}")
             params.append(predicate.value)
         clauses.append("WHERE " + " AND ".join(conditions))
 
-    if intent.group_by:
-        clauses.append(f"GROUP BY {intent.group_by}")
-        # A plain breakdown (no top_n) has no inherent order; pin it highest-first so the
-        # arbitrary order_desc flag can't flip the SQL run to run.
+    if group_column:
+        clauses.append(f"GROUP BY {group_column}")
+        # Fixed order keeps the generated SQL deterministic.
         descending = intent.top_n is None or intent.order_desc
         clauses.append(f"ORDER BY value {'DESC' if descending else 'ASC'}")
         limit = intent.top_n if intent.top_n is not None else DEFAULT_GROUP_LIMIT
