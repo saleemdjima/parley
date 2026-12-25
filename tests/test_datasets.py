@@ -133,7 +133,11 @@ def _fake_catalog() -> Catalog:
     )
 
 
-def test_resolve_dataset_default_is_taxi() -> None:
+def test_resolve_dataset_default_is_taxi(monkeypatch) -> None:
+    monkeypatch.setattr(datasets.catalog_mod, "get_catalog", _fake_catalog)
+    monkeypatch.setattr(
+        datasets.catalog_mod, "source_expr", lambda: "read_parquet('taxi.parquet')"
+    )
     dataset = resolve_dataset(None)
     assert dataset.metrics is TAXI_METRICS
     assert "taxi" in dataset.description.lower()
