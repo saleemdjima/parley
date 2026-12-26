@@ -1,0 +1,198 @@
+openapi: 3.1.0
+info:
+  title: Parley API
+  version: 1.0.0
+  summary: Ask questions about your data in plain language.
+servers:
+  - url: http://localhost:8000
+    description: Local
+  - url: https://parley-1027854968404.europe-west1.run.app
+    description: Production
+tags:
+  - name: health
+  - name: session
+  - name: auth
+  - name: datasets
+  - name: conversations
+security:
+  - sessionCookie: []
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Liveness check.
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: parley_session
+
+  headers:
+    X-Request-ID:
+      description: Unique ID of the request, to quote in a bug report.
+      schema:
+        type: string
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from the previous page's next_cursor.
+      schema:
+        type: string
+
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          const: ok
+
+    Language:
+      type: string
+      enum: [fr, en]
+
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - conflict
+        - conversation_read_only
+        - dataset_too_large
+        - unsupported_media_type
+        - question_invalid
+        - dataset_url_invalid
+        - dataset_unreachable
+        - dataset_not_parquet
+        - dataset_unsupported
+        - dataset_limit_reached
+        - rate_limited
+        - quota_exceeded
+        - service_unavailable
+        - query_too_expensive
+        - query_failed
+        - llm_unavailable
+        - internal
+        - not_implemented
+
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        request_id:
+          type: string
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+  responses:
+    InvalidRequest:
+      description: Malformed body or parameters (invalid_request).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthenticated:
+      description: No valid session (unauthenticated).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Signed in but not allowed (forbidden).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Does not exist or is not visible to you (not_found).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Rate limit or quota reached (rate_limited, quota_exceeded, dataset_limit_reached).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Internal:
+      description: Unexpected server error (internal).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotImplemented:
+      description: Endpoint declared but not built yet (not_implemented).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
