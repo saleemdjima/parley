@@ -1,0 +1,1338 @@
+openapi: 3.1.0
+info:
+  title: Parley API
+  version: 1.0.0
+  summary: Ask questions about your data in plain language.
+servers:
+  - url: http://localhost:8000
+    description: Local
+  - url: https://parley-1027854968404.europe-west1.run.app
+    description: Production
+tags:
+  - name: health
+    description: Service liveness.
+  - name: session
+    description: Who is calling, guest or member.
+  - name: auth
+    description: Google sign-in and sign-out.
+  - name: me
+    description: The signed-in member's account.
+  - name: datasets
+    description: Data the user can ask questions about.
+  - name: conversations
+    description: Conversations and their question/answer turns.
+  - name: admin
+    description: Operator-only endpoints, behind IAP.
+security:
+  - sessionCookie: []
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Liveness check.
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /v1/session:
+    get:
+      operationId: getSession
+      tags: [session]
+      summary: Current session; starts a guest session when there is none.
+      description: >-
+        Without a valid parley_session cookie, the server creates a guest session
+        and sets the cookie. With the cookie, it returns the existing session.
+      security:
+        - {}
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The caller's session.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+            Set-Cookie:
+              description: Sent only when a new guest session was created.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /v1/auth/google/login:
+    get:
+      operationId: startGoogleLogin
+      tags: [auth]
+      summary: Redirect to Google sign-in.
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: return_to
+          in: query
+          required: false
+          description: Frontend path to come back to; must be allowlisted.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to Google.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/auth/google/callback:
+    get:
+      operationId: finishGoogleLogin
+      tags: [auth]
+      summary: Google redirects here after sign-in.
+      description: >-
+        On success, sets the member session cookie and redirects to return_to.
+        On failure, redirects to the frontend with an auth_error query parameter.
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the frontend.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            Set-Cookie:
+              description: The member session, on success only.
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: End the current session.
+      responses:
+        "204":
+          description: Signed out; the cookie is cleared.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Set-Cookie:
+              description: Clears parley_session.
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+  /v1/me:
+    patch:
+      operationId: updateMe
+      tags: [me]
+      summary: Update the member's profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: The updated member.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteMe
+      tags: [me]
+      summary: Delete the member's account and all their data.
+      responses:
+        "204":
+          description: Account deleted; the cookie is cleared.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/datasets:
+    get:
+      operationId: listDatasets
+      tags: [datasets]
+      summary: The sample dataset and the caller's own datasets.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of datasets.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetSummaryPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: createDataset
+      tags: [datasets]
+      summary: Import a dataset from a public https Parquet URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatasetCreate"
+      responses:
+        "201":
+          description: The imported dataset.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dataset"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /v1/datasets/upload:
+    post:
+      operationId: uploadDataset
+      tags: [datasets]
+      summary: Upload a Parquet file (members only).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/DatasetUpload"
+      responses:
+        "201":
+          description: The imported dataset.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dataset"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /v1/datasets/{dataset_id}:
+    parameters:
+      - $ref: "#/components/parameters/DatasetId"
+    get:
+      operationId: getDataset
+      tags: [datasets]
+      summary: A dataset with its columns and metrics.
+      responses:
+        "200":
+          description: The dataset.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dataset"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteDataset
+      tags: [datasets]
+      summary: Delete one of the caller's datasets.
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/conversations:
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: The caller's conversations, most recent first.
+      parameters:
+        - name: dataset_id
+          in: query
+          required: false
+          description: Only conversations on this dataset.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of conversations.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSummaryPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: createConversation
+      tags: [conversations]
+      summary: Start a conversation on a dataset.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationCreate"
+      responses:
+        "201":
+          description: The new conversation.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSummary"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/conversations/{conversation_id}:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getConversation
+      tags: [conversations]
+      summary: A conversation with all its turns, oldest first.
+      responses:
+        "200":
+          description: The conversation.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateConversation
+      tags: [conversations]
+      summary: Rename a conversation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationUpdate"
+      responses:
+        "200":
+          description: The renamed conversation.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationSummary"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteConversation
+      tags: [conversations]
+      summary: Delete a conversation and its turns.
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/conversations/{conversation_id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: sendMessage
+      tags: [conversations]
+      summary: Ask a question; the answer is streamed or returned whole.
+      description: >-
+        With Accept text/event-stream, the response is a server-sent event stream of
+        StreamEvent, ending with exactly one turn or error event. With Accept
+        application/json, the response is the finished Turn. HTTP errors are returned
+        before the stream opens whenever possible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: The answer.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+            Cache-Control:
+              $ref: "#/components/headers/Cache-Control"
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Turn"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/admin/documents:
+    post:
+      operationId: uploadDocument
+      tags: [admin]
+      summary: Add a documentation file to the RAG index.
+      security:
+        - iap: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/DocumentUpload"
+      responses:
+        "201":
+          description: The document was indexed.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/X-Request-ID"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: parley_session
+    iap:
+      type: apiKey
+      in: header
+      name: X-Goog-IAP-JWT-Assertion
+      description: Signed identity header added by Identity-Aware Proxy.
+
+  headers:
+    X-Request-ID:
+      description: Unique ID of the request, to quote in a bug report.
+      schema:
+        type: string
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+    Cache-Control:
+      description: User-dependent response, never cached (private, no-store).
+      schema:
+        type: string
+    Location:
+      description: URL of the created resource or of the redirect target.
+      schema:
+        type: string
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from the previous page's next_cursor.
+      schema:
+        type: string
+    DatasetId:
+      name: dataset_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ConversationId:
+      name: conversation_id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          const: ok
+
+    Language:
+      type: string
+      enum: [fr, en]
+
+    # Session and account
+
+    SessionKind:
+      type: string
+      enum: [guest, member]
+
+    User:
+      type: object
+      description: The signed-in member.
+      additionalProperties: false
+      required: [id, display_name, email, created_at]
+      properties:
+        id:
+          type: string
+        display_name:
+          type: string
+        email:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    UserUpdate:
+      type: object
+      description: Editable fields of a member's profile.
+      additionalProperties: false
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 2
+          maxLength: 32
+
+    Quota:
+      type: object
+      description: Daily question allowance of the current session.
+      additionalProperties: false
+      required: [questions_per_day, questions_used_today]
+      properties:
+        questions_per_day:
+          type: integer
+          minimum: 0
+        questions_used_today:
+          type: integer
+          minimum: 0
+
+    Session:
+      type: object
+      description: Who is calling and what they are allowed to do.
+      additionalProperties: false
+      required: [kind, user, can_create_datasets, quota]
+      properties:
+        kind:
+          $ref: "#/components/schemas/SessionKind"
+        user:
+          anyOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+        can_create_datasets:
+          type: boolean
+        quota:
+          $ref: "#/components/schemas/Quota"
+
+    # Datasets
+
+    ColumnKind:
+      type: string
+      description: Engine-independent family of a column type.
+      enum: [integer, number, text, boolean, date, timestamp, other]
+
+    Column:
+      type: object
+      description: A column with its original name and engine type.
+      additionalProperties: false
+      required: [name, type, kind]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ColumnKind"
+        description:
+          type: [string, "null"]
+
+    Metric:
+      type: object
+      description: A predefined computed measure the user can ask for.
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+
+    Coverage:
+      type: object
+      description: Years covered by the data.
+      additionalProperties: false
+      required: [start_year, end_year]
+      properties:
+        start_year:
+          type: integer
+        end_year:
+          type: integer
+
+    DatasetSourceType:
+      type: string
+      enum: [sample, url, upload]
+
+    DatasetSource:
+      type: object
+      description: Where the dataset came from.
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          $ref: "#/components/schemas/DatasetSourceType"
+        url:
+          type: [string, "null"]
+        filename:
+          type: [string, "null"]
+
+    DatasetStatus:
+      type: string
+      enum: [importing, ready, failed]
+
+    DatasetCapabilities:
+      type: object
+      description: Optional features available on this dataset.
+      additionalProperties: false
+      required: [documentation]
+      properties:
+        documentation:
+          type: boolean
+
+    DatasetSummary:
+      type: object
+      description: A dataset as shown in a list.
+      additionalProperties: false
+      required: [id, name, source, status, row_count, is_owned, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        source:
+          $ref: "#/components/schemas/DatasetSource"
+        status:
+          $ref: "#/components/schemas/DatasetStatus"
+        row_count:
+          type: integer
+          minimum: 0
+        is_owned:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    Dataset:
+      type: object
+      description: A dataset with its schema and metrics.
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - source
+        - status
+        - row_count
+        - is_owned
+        - created_at
+        - columns
+        - metrics
+        - coverage
+        - size_bytes
+        - capabilities
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        source:
+          $ref: "#/components/schemas/DatasetSource"
+        status:
+          $ref: "#/components/schemas/DatasetStatus"
+        row_count:
+          type: integer
+          minimum: 0
+        is_owned:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Column"
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/Metric"
+        coverage:
+          anyOf:
+            - $ref: "#/components/schemas/Coverage"
+            - type: "null"
+        size_bytes:
+          type: [integer, "null"]
+          minimum: 0
+        capabilities:
+          $ref: "#/components/schemas/DatasetCapabilities"
+
+    DatasetSummaryPage:
+      type: object
+      description: A page of datasets.
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatasetSummary"
+        next_cursor:
+          type: [string, "null"]
+
+    UrlSource:
+      type: object
+      description: Import from a public https Parquet URL.
+      additionalProperties: false
+      required: [type, url]
+      properties:
+        type:
+          const: url
+        url:
+          type: string
+          minLength: 1
+          maxLength: 2048
+
+    DatasetCreate:
+      type: object
+      description: Request to add a dataset.
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          $ref: "#/components/schemas/UrlSource"
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+
+    DatasetUpload:
+      type: object
+      description: A Parquet file sent as multipart form data.
+      required: [file]
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+
+    # Conversations and turns
+
+    Route:
+      type: string
+      description: How a question was answered.
+      enum: [sql, rag, hybrid, clarify]
+
+    QueryResult:
+      type: object
+      description: The SQL that ran and a preview of its result.
+      additionalProperties: false
+      required: [sql, params, columns, rows, row_count, truncated]
+      properties:
+        sql:
+          type: string
+        params:
+          type: array
+          items:
+            type: [string, integer, number, boolean, "null"]
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Column"
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: [string, integer, number, boolean, "null"]
+        row_count:
+          type: integer
+          minimum: 0
+        truncated:
+          type: boolean
+
+    Source:
+      type: object
+      description: A documentation passage used in the answer.
+      additionalProperties: false
+      required: [document, page]
+      properties:
+        document:
+          type: string
+        page:
+          type: [integer, "null"]
+
+    Usage:
+      type: object
+      description: Cost and timing of one answer.
+      additionalProperties: false
+      required:
+        - input_tokens
+        - output_tokens
+        - cost_usd
+        - bytes_processed
+        - latency_ms
+        - first_progress_ms
+      properties:
+        input_tokens:
+          type: integer
+          minimum: 0
+        output_tokens:
+          type: integer
+          minimum: 0
+        cost_usd:
+          type: number
+          minimum: 0
+        bytes_processed:
+          type: [integer, "null"]
+          minimum: 0
+        latency_ms:
+          type: integer
+          minimum: 0
+        first_progress_ms:
+          type: [integer, "null"]
+          minimum: 0
+
+    Turn:
+      type: object
+      description: One question and its answer.
+      additionalProperties: false
+      required:
+        - id
+        - question
+        - language
+        - route
+        - answer
+        - verified
+        - query
+        - chart
+        - sources
+        - usage
+        - created_at
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        language:
+          $ref: "#/components/schemas/Language"
+        route:
+          $ref: "#/components/schemas/Route"
+        answer:
+          type: string
+        verified:
+          type: boolean
+        query:
+          anyOf:
+            - $ref: "#/components/schemas/QueryResult"
+            - type: "null"
+        chart:
+          description: Vega-Lite specification built by the server.
+          type: [object, "null"]
+          additionalProperties: true
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Source"
+        usage:
+          $ref: "#/components/schemas/Usage"
+        created_at:
+          type: string
+          format: date-time
+
+    MessageCreate:
+      type: object
+      description: A new question in a conversation.
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        language:
+          $ref: "#/components/schemas/Language"
+
+    ConversationSummary:
+      type: object
+      description: A conversation as shown in the sidebar.
+      additionalProperties: false
+      required: [id, dataset_id, title, read_only, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        dataset_id:
+          type: string
+        title:
+          type: string
+        read_only:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Conversation:
+      type: object
+      description: A conversation with all its turns, oldest first.
+      additionalProperties: false
+      required: [id, dataset_id, title, read_only, created_at, updated_at, turns]
+      properties:
+        id:
+          type: string
+        dataset_id:
+          type: string
+        title:
+          type: string
+        read_only:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        turns:
+          type: array
+          items:
+            $ref: "#/components/schemas/Turn"
+
+    ConversationSummaryPage:
+      type: object
+      description: A page of conversations.
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationSummary"
+        next_cursor:
+          type: [string, "null"]
+
+    ConversationCreate:
+      type: object
+      description: Start a conversation on a dataset.
+      additionalProperties: false
+      required: [dataset_id]
+      properties:
+        dataset_id:
+          type: string
+
+    ConversationUpdate:
+      type: object
+      description: Rename a conversation.
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+
+    # Stream events
+
+    Stage:
+      type: string
+      description: Steps the user sees while an answer is being prepared.
+      enum:
+        - understanding
+        - routing
+        - querying
+        - searching_docs
+        - combining
+        - charting
+        - verifying
+
+    ProgressEvent:
+      type: object
+      description: The answer moved to a new stage.
+      additionalProperties: false
+      required: [event, stage]
+      properties:
+        event:
+          const: progress
+        stage:
+          $ref: "#/components/schemas/Stage"
+        detail:
+          type: [string, "null"]
+
+    SqlEvent:
+      type: object
+      description: The SQL query about to run.
+      additionalProperties: false
+      required: [event, sql]
+      properties:
+        event:
+          const: sql
+        sql:
+          type: string
+
+    TurnEvent:
+      type: object
+      description: "Terminal event: the finished turn."
+      additionalProperties: false
+      required: [event, turn]
+      properties:
+        event:
+          const: turn
+        turn:
+          $ref: "#/components/schemas/Turn"
+
+    ErrorEvent:
+      type: object
+      description: "Terminal event: the answer failed."
+      additionalProperties: false
+      required: [event, error]
+      properties:
+        event:
+          const: error
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+    StreamEvent:
+      description: One server-sent event of an answer stream.
+      oneOf:
+        - $ref: "#/components/schemas/ProgressEvent"
+        - $ref: "#/components/schemas/SqlEvent"
+        - $ref: "#/components/schemas/TurnEvent"
+        - $ref: "#/components/schemas/ErrorEvent"
+      discriminator:
+        propertyName: event
+        mapping:
+          progress: "#/components/schemas/ProgressEvent"
+          sql: "#/components/schemas/SqlEvent"
+          turn: "#/components/schemas/TurnEvent"
+          error: "#/components/schemas/ErrorEvent"
+
+    # Admin
+
+    DocumentUpload:
+      type: object
+      description: A documentation file sent as multipart form data.
+      required: [file]
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+
+    # Errors
+
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - conflict
+        - conversation_read_only
+        - dataset_too_large
+        - unsupported_media_type
+        - question_invalid
+        - dataset_url_invalid
+        - dataset_unreachable
+        - dataset_not_parquet
+        - dataset_unsupported
+        - dataset_limit_reached
+        - rate_limited
+        - quota_exceeded
+        - service_unavailable
+        - query_too_expensive
+        - query_failed
+        - llm_unavailable
+        - internal
+        - not_implemented
+
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        request_id:
+          type: string
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+  responses:
+    InvalidRequest:
+      description: Malformed body or parameters (invalid_request).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthenticated:
+      description: No valid session (unauthenticated).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Signed in but not allowed (forbidden).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Does not exist or is not visible to you (not_found).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Conflicts with the current state (conflict, conversation_read_only).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: The dataset is over the size limit (dataset_too_large).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedMediaType:
+      description: The file type is not accepted (unsupported_media_type).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unprocessable:
+      description: >-
+        Well-formed but cannot be processed (question_invalid, dataset_url_invalid,
+        dataset_unreachable, dataset_not_parquet, dataset_unsupported).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Rate limit or quota reached (rate_limited, quota_exceeded, dataset_limit_reached).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Internal:
+      description: Unexpected server error (internal).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotImplemented:
+      description: Endpoint declared but not built yet (not_implemented).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: A dependency is down; retry later (service_unavailable).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/X-Request-ID"
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
