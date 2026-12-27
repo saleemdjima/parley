@@ -12,6 +12,7 @@ from parley.api.routes.chat import router as chat_router
 from parley.api.routes.datasets import router as datasets_router
 from parley.api.routes.docs import router as docs_router
 from parley.api.routes.users import router as users_router
+from parley.api.v1.contract import install_contract
 from parley.api.v1.errors import register_error_handlers
 from parley.config import settings, setup_logging
 from parley.config.logging import request_id_var
@@ -51,7 +52,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 def create_app() -> FastAPI:
     """Build the FastAPI application."""
     setup_logging()
-    app = FastAPI(title="parley", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title="parley",
+        version="0.1.0",
+        lifespan=lifespan,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+    )
     register_error_handlers(app)
 
     origins = [o.strip() for o in settings.cors_allow_origins.split(",") if o.strip()]
@@ -90,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(datasets_router)
     app.include_router(docs_router)
     app.include_router(users_router)
+    install_contract(app)
     return app
 
 
