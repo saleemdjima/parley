@@ -1,16 +1,31 @@
 import logging
 import os
 import sys
+from contextvars import ContextVar
 from logging.config import dictConfig
+
+request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+
+
+class RequestIdFilter(logging.Filter):
+    """Add the current request ID to every log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = request_id_var.get()
+        return True
+
 
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 
 LOGGING_CONFIG = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": RequestIdFilter},
+    },
     "formatters": {
         "standard": {
-            "format": "%(asctime)s %(levelname)-8s [%(name)s] %(filename)s:%(lineno)d %(message)s",  # noqa: E501
+            "format": "%(asctime)s %(levelname)-8s [%(name)s] rid=%(request_id)s %(filename)s:%(lineno)d %(message)s",  # noqa: E501
         },
     },
     "handlers": {
@@ -18,6 +33,7 @@ LOGGING_CONFIG = {
             "class": "logging.StreamHandler",
             "level": "DEBUG",
             "formatter": "standard",
+            "filters": ["request_id"],
             "stream": sys.stdout,
         },
     },

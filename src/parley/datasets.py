@@ -55,9 +55,25 @@ MAX_NAME_LENGTH = 80
 FILE_SUFFIXES = frozenset({"parquet", "snappy", "gz", "gzip", "zst", "zstd", "lz4"})
 GENERIC_SEGMENTS = frozenset(
     {
-        "data", "dataset", "datasets", "default", "download", "export", "exports",
-        "files", "latest", "main", "master", "output", "parquet", "raw", "refs",
-        "resolve", "test", "train", "validation",
+        "data",
+        "dataset",
+        "datasets",
+        "default",
+        "download",
+        "export",
+        "exports",
+        "files",
+        "latest",
+        "main",
+        "master",
+        "output",
+        "parquet",
+        "raw",
+        "refs",
+        "resolve",
+        "test",
+        "train",
+        "validation",
     }
 )
 GENERIC_PATTERNS = (

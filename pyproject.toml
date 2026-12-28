@@ -28,6 +28,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "python-multipart>=0.0.9",
     "uvicorn>=0.54.0",
+    "pyyaml>=6.0.3",
 ]
 
 [build-system]
@@ -59,7 +60,7 @@ dev = [
 
 
   [tool.datamodel-codegen]
-  input = "openapi/parley.v1.yaml"
+  input = "src/parley/api/v1/openapi.yaml"
   input-file-type = "openapi"
   output = "src/parley/api/v1/schemas/generated.py"
   output-model-type = "pydantic_v2.BaseModel"

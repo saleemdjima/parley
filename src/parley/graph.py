@@ -515,6 +515,7 @@ def error_result(usage: dict) -> dict:
 
 def run(question: str) -> dict:
     """Answer a question synchronously."""
+
     async def collect() -> dict:
         """Drain the stream and keep the final result."""
         result: dict = {}
