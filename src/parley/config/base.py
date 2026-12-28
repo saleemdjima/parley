@@ -69,6 +69,7 @@ class Settings(BaseSettings):
 
     # Conversation memory
     database_url: str = ""
+    database_url_direct: str = ""
     sqlite_path: str = "data/parley.sqlite"
 
     # Postgres parts (used when database_url is empty)
@@ -78,6 +79,11 @@ class Settings(BaseSettings):
     postgres_user: str = ""
     postgres_password: str = ""
     postgres_sslmode: str = "require"
+
+    @property
+    def migration_url(self) -> str:
+        """URL Alembic uses: the direct connection when one is configured."""
+        return self.database_url_direct or self.database_url
 
     @model_validator(mode="after")
     def assemble_database_url(self) -> "Settings":
