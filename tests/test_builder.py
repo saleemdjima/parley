@@ -207,8 +207,6 @@ def test_rejects_unknown_metric():
         build_query(intent, CATALOG, ENGINE, TAXI_METRICS)
 
 
-
-
 def test_quote_identifier_wraps_and_escapes() -> None:
     assert quote_identifier("fare_amount") == '"fare_amount"'
     assert quote_identifier("Order Date") == '"Order Date"'

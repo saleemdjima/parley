@@ -26,8 +26,6 @@ def _private_dns(monkeypatch, ip: str = "169.254.169.254") -> None:
     )
 
 
-
-
 def test_validate_parquet_url_accepts_public_https(monkeypatch) -> None:
     _public_dns(monkeypatch)
     url = "https://example.com/data/trips.parquet"
@@ -62,8 +60,6 @@ def test_validate_parquet_url_respects_feature_flag(monkeypatch) -> None:
     monkeypatch.setattr(settings, "allow_custom_datasets", False)
     with pytest.raises(InvalidDataset):
         validate_parquet_url("https://example.com/trips.parquet")
-
-
 
 
 def test_expression_is_safe_allows_columns_and_aggregates() -> None:
@@ -117,8 +113,6 @@ def test_analyze_dataset_propagates_llm_error(monkeypatch) -> None:
     monkeypatch.setattr(metrics_gen.llm, "extract", boom)
     with pytest.raises(RuntimeError):
         metrics_gen.analyze_dataset({"x": "INT"}, "a dataset")
-
-
 
 
 def _fake_catalog() -> Catalog:
@@ -193,8 +187,6 @@ def test_load_dataset_tracks_error_state(monkeypatch) -> None:
     assert "bad parquet" in state.error
     with pytest.raises(RuntimeError):
         resolve_dataset(url)
-
-
 
 
 class _CountingAnalysis:
