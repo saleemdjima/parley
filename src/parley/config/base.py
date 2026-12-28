@@ -1,3 +1,4 @@
+from typing import Literal
 from urllib.parse import quote
 
 from pydantic import model_validator
@@ -11,6 +12,11 @@ class Settings(BaseSettings):
 
     # Credentials
     google_api_key: str = ""
+
+    # Google models: the Gemini API (key) or Vertex AI (service account).
+    google_backend: Literal["api_key", "vertex"] = "api_key"
+    gcp_project: str = ""
+    gcp_location: str = "global"
 
     # LLM
     llm_provider: str = "google_genai"
@@ -96,6 +102,13 @@ class Settings(BaseSettings):
                 f":{self.postgres_port}/{self.postgres_db}"
                 f"?sslmode={self.postgres_sslmode}"
             )
+        return self
+
+    @model_validator(mode="after")
+    def check_vertex_project(self) -> "Settings":
+        """Vertex AI cannot run without a GCP project."""
+        if self.google_backend == "vertex" and not self.gcp_project:
+            raise ValueError("GOOGLE_BACKEND=vertex requires GCP_PROJECT.")
         return self
 
 

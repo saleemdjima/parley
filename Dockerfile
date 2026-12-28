@@ -19,6 +19,7 @@ RUN --mount=type=secret,id=google_api_key \
 FROM python:3.14-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
+    LOG_FORMAT=json \
     PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
 

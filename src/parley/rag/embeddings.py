@@ -1,9 +1,9 @@
 import logging
-import os
 
 from langchain_core.embeddings import Embeddings
 
 from parley.config import settings
+from parley.llm.google import google_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -16,10 +16,9 @@ def build_embeddings() -> Embeddings:
     if provider == "google":
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-        # The SDK only reads the key from os.environ.
-        if settings.google_api_key:
-            os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
-        return GoogleGenerativeAIEmbeddings(model=settings.embeddings_model_google)
+        return GoogleGenerativeAIEmbeddings(
+            model=settings.embeddings_model_google, **google_kwargs()
+        )
 
     if provider == "huggingface":
         from langchain_huggingface import HuggingFaceEmbeddings
