@@ -599,7 +599,6 @@ components:
   schemas:
     Health:
       type: object
-      additionalProperties: false
       required: [status]
       properties:
         status:
@@ -618,7 +617,6 @@ components:
     User:
       type: object
       description: The signed-in member.
-      additionalProperties: false
       required: [id, display_name, email, created_at]
       properties:
         id:
@@ -645,7 +643,6 @@ components:
     Quota:
       type: object
       description: Daily question allowance of the current session.
-      additionalProperties: false
       required: [questions_per_day, questions_used_today]
       properties:
         questions_per_day:
@@ -658,7 +655,6 @@ components:
     Session:
       type: object
       description: Who is calling and what they are allowed to do.
-      additionalProperties: false
       required: [kind, user, can_create_datasets, quota]
       properties:
         kind:
@@ -682,7 +678,6 @@ components:
     Column:
       type: object
       description: A column with its original name and engine type.
-      additionalProperties: false
       required: [name, type, kind]
       properties:
         name:
@@ -697,7 +692,6 @@ components:
     Metric:
       type: object
       description: A predefined computed measure the user can ask for.
-      additionalProperties: false
       required: [name, description]
       properties:
         name:
@@ -708,7 +702,6 @@ components:
     Coverage:
       type: object
       description: Years covered by the data.
-      additionalProperties: false
       required: [start_year, end_year]
       properties:
         start_year:
@@ -723,7 +716,6 @@ components:
     DatasetSource:
       type: object
       description: Where the dataset came from.
-      additionalProperties: false
       required: [type]
       properties:
         type:
@@ -740,7 +732,6 @@ components:
     DatasetCapabilities:
       type: object
       description: Optional features available on this dataset.
-      additionalProperties: false
       required: [documentation]
       properties:
         documentation:
@@ -749,7 +740,6 @@ components:
     DatasetSummary:
       type: object
       description: A dataset as shown in a list.
-      additionalProperties: false
       required: [id, name, source, status, row_count, is_owned, created_at]
       properties:
         id:
@@ -772,7 +762,6 @@ components:
     Dataset:
       type: object
       description: A dataset with its schema and metrics.
-      additionalProperties: false
       required:
         - id
         - name
@@ -824,7 +813,6 @@ components:
     DatasetSummaryPage:
       type: object
       description: A page of datasets.
-      additionalProperties: false
       required: [items, next_cursor]
       properties:
         items:
@@ -883,7 +871,6 @@ components:
     QueryResult:
       type: object
       description: The SQL that ran and a preview of its result.
-      additionalProperties: false
       required: [sql, params, columns, rows, row_count, truncated]
       properties:
         sql:
@@ -911,7 +898,6 @@ components:
     Source:
       type: object
       description: A documentation passage used in the answer.
-      additionalProperties: false
       required: [document, page]
       properties:
         document:
@@ -922,7 +908,6 @@ components:
     Usage:
       type: object
       description: Cost and timing of one answer.
-      additionalProperties: false
       required:
         - input_tokens
         - output_tokens
@@ -953,7 +938,6 @@ components:
     Turn:
       type: object
       description: One question and its answer.
-      additionalProperties: false
       required:
         - id
         - question
@@ -1013,7 +997,6 @@ components:
     ConversationSummary:
       type: object
       description: A conversation as shown in the sidebar.
-      additionalProperties: false
       required: [id, dataset_id, title, read_only, created_at, updated_at]
       properties:
         id:
@@ -1034,7 +1017,6 @@ components:
     Conversation:
       type: object
       description: A conversation with all its turns, oldest first.
-      additionalProperties: false
       required: [id, dataset_id, title, read_only, created_at, updated_at, turns]
       properties:
         id:
@@ -1059,7 +1041,6 @@ components:
     ConversationSummaryPage:
       type: object
       description: A page of conversations.
-      additionalProperties: false
       required: [items, next_cursor]
       properties:
         items:
@@ -1106,7 +1087,6 @@ components:
     ProgressEvent:
       type: object
       description: The answer moved to a new stage.
-      additionalProperties: false
       required: [event, stage]
       properties:
         event:
@@ -1119,7 +1099,6 @@ components:
     SqlEvent:
       type: object
       description: The SQL query about to run.
-      additionalProperties: false
       required: [event, sql]
       properties:
         event:
@@ -1130,7 +1109,6 @@ components:
     TurnEvent:
       type: object
       description: "Terminal event: the finished turn."
-      additionalProperties: false
       required: [event, turn]
       properties:
         event:
@@ -1141,7 +1119,6 @@ components:
     ErrorEvent:
       type: object
       description: "Terminal event: the answer failed."
-      additionalProperties: false
       required: [event, error]
       properties:
         event:
@@ -1205,7 +1182,6 @@ components:
 
     ErrorBody:
       type: object
-      additionalProperties: false
       required: [code, message, request_id]
       properties:
         code:
@@ -1217,7 +1193,6 @@ components:
 
     ErrorResponse:
       type: object
-      additionalProperties: false
       required: [error]
       properties:
         error:
