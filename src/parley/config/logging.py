@@ -1,7 +1,9 @@
+import json
 import logging
 import os
 import sys
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from logging.config import dictConfig
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
@@ -15,7 +17,30 @@ class RequestIdFilter(logging.Filter):
         return True
 
 
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line, in the shape Cloud Logging reads."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = record.getMessage()
+        if record.exc_info:
+            message = f"{message}\n{self.formatException(record.exc_info)}"
+        entry = {
+            "severity": record.levelname,
+            "message": message,
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "logger": record.name,
+            "request_id": getattr(record, "request_id", "-"),
+            "logging.googleapis.com/sourceLocation": {
+                "file": record.pathname,
+                "line": record.lineno,
+                "function": record.funcName,
+            },
+        }
+        return json.dumps(entry, ensure_ascii=False)
+
+
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "text").lower()
 
 LOGGING_CONFIG = {
     "version": 1,
@@ -24,15 +49,16 @@ LOGGING_CONFIG = {
         "request_id": {"()": RequestIdFilter},
     },
     "formatters": {
-        "standard": {
+        "text": {
             "format": "%(asctime)s %(levelname)-8s [%(name)s] rid=%(request_id)s %(filename)s:%(lineno)d %(message)s",  # noqa: E501
         },
+        "json": {"()": JsonFormatter},
     },
     "handlers": {
         "stdout": {
             "class": "logging.StreamHandler",
             "level": "DEBUG",
-            "formatter": "standard",
+            "formatter": "json" if LOG_FORMAT == "json" else "text",
             "filters": ["request_id"],
             "stream": sys.stdout,
         },

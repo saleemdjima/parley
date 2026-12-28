@@ -1,7 +1,6 @@
 import logging
-import os
 from functools import lru_cache
-from typing import TypeVar, cast
+from typing import Any, TypeVar, cast
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
@@ -9,15 +8,12 @@ from langchain_core.messages import BaseMessage
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from parley.config import settings
+from parley.llm.google import google_kwargs
 from parley.metrics import record_tokens
 
 T = TypeVar("T")
 
 logger = logging.getLogger(__name__)
-
-
-if settings.google_api_key:
-    os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
 
 
 retry_llm = retry(
@@ -27,10 +23,17 @@ retry_llm = retry(
 )
 
 
+def provider_kwargs() -> dict[str, Any]:
+    """Connection settings for the configured provider."""
+    if settings.llm_provider == "google_genai":
+        return google_kwargs()
+    return {}
+
+
 @lru_cache(maxsize=1)
 def chat_model() -> BaseChatModel:
     """Return the main chat model."""
-    kwargs: dict = {}
+    kwargs = provider_kwargs()
     if settings.llm_provider == "google_genai":
         kwargs["thinking_budget"] = settings.llm_thinking_budget
     return init_chat_model(
@@ -41,7 +44,9 @@ def chat_model() -> BaseChatModel:
 @lru_cache(maxsize=1)
 def router_chat_model() -> BaseChatModel:
     """Return the cheap model used for routing."""
-    return init_chat_model(settings.router_model, model_provider=settings.llm_provider)
+    return init_chat_model(
+        settings.router_model, model_provider=settings.llm_provider, **provider_kwargs()
+    )
 
 
 def text_of(message: BaseMessage) -> str:
@@ -73,7 +78,6 @@ def record_usage(message: BaseMessage, model: str | None = None) -> None:
 @retry_llm
 def classify(prompt: str) -> str:
     """Run a routing prompt on the router model."""
-    # Plain text: the router model's v1 API rejects JSON mode and tool calls.
     message = router_chat_model().invoke(prompt)
     record_usage(message, settings.router_model)
     text = text_of(message).strip()
