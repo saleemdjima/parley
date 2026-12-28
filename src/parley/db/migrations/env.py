@@ -7,8 +7,8 @@ from parley.db.tables import metadata
 
 
 def database_url() -> str:
-    """The URL to migrate: an explicit -x url=..., else the direct settings URL."""
-    url = context.get_x_argument(as_dictionary=True).get("url") or settings.migration_url
+    """The URL to migrate: one set on the Alembic config (tests), else the settings."""
+    url = context.config.get_main_option("sqlalchemy.url") or settings.migration_url
     if not url:
         raise RuntimeError("No database URL: set DATABASE_URL_DIRECT or DATABASE_URL.")
     return to_sqlalchemy_url(url)
